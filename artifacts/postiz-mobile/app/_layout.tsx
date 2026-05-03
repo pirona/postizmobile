@@ -15,6 +15,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PostizProvider } from "@/context/PostizContext";
+import { useNotifications } from "@/hooks/useNotifications";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -26,6 +27,11 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+function NotificationBootstrap() {
+  useNotifications();
+  return null;
+}
 
 function RootLayoutNav() {
   return (
@@ -56,6 +62,7 @@ export default function RootLayout() {
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
           <PostizProvider>
+            <NotificationBootstrap />
             <GestureHandlerRootView style={{ flex: 1 }}>
               <KeyboardProvider>
                 <RootLayoutNav />
