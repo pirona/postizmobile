@@ -10,7 +10,7 @@ import React, {
 
 const API_KEY_STORAGE = "postiz_api_key";
 const BASE_URL_STORAGE = "postiz_base_url";
-const DEFAULT_BASE_URL = "https://postiz.gyozamancave.fr/public/v1";
+const DEFAULT_BASE_URL = "https://postiz.gyozamancave.fr/api/public/v1";
 
 export interface PostizIntegration {
   id: string;

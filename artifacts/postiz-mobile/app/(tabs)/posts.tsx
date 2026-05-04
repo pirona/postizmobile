@@ -1,8 +1,10 @@
 import { Feather } from "@expo/vector-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import axios from "axios";
 import React, { useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Platform,
   RefreshControl,
@@ -11,10 +13,29 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PostCard } from "@/components/PostCard";
 import { PostizPost, usePostiz } from "@/context/PostizContext";
 import { useColors } from "@/hooks/useColors";
+
+function extractError(err: unknown): string {
+  if (axios.isAxiosError(err)) {
+    const status = err.response?.status;
+    const data = err.response?.data;
+    if (data) {
+      const body =
+        typeof data === "string"
+          ? data.slice(0, 200)
+          : (data?.message ?? data?.error ?? JSON.stringify(data)).toString().slice(0, 200);
+      return status ? `HTTP ${status}: ${body}` : body;
+    }
+    if (status) return `HTTP ${status} — ${err.message}`;
+    if (err.message) return err.message;
+  }
+  if (err instanceof Error) return err.message;
+  return "Unknown error";
+}
 
 type FilterType = "all" | "QUEUE" | "PUBLISHED" | "ERROR" | "DRAFT";
 
@@ -74,7 +95,9 @@ export default function PostsScreen() {
         (old ?? []).filter((p) => p.id !== id)
       );
       queryClient.invalidateQueries({ queryKey: ["posts"] });
-    } catch (e) {
+    } catch (e: unknown) {
+      const msg = extractError(e);
+      Alert.alert("Delete failed", msg);
     }
   };
 
@@ -154,6 +177,9 @@ export default function PostsScreen() {
           <Feather name="alert-circle" size={28} color={colors.error} />
           <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
             Failed to load
+          </Text>
+          <Text style={[styles.emptyText, { color: colors.mutedForeground }]} selectable>
+            {extractError(error)}
           </Text>
           <TouchableOpacity
             onPress={() => refetch()}

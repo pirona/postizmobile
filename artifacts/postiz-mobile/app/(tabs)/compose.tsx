@@ -99,8 +99,9 @@ export default function ComposeScreen() {
       });
       const data = await uploadRes.json() as PostizUploadResult;
       return data;
-    } catch (e) {
-      Alert.alert("Upload Failed", "Could not upload image. Please try again.");
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      Alert.alert("Upload Failed", `Could not upload image.\n${msg}`);
       return null;
     } finally {
       setUploading(false);
@@ -142,9 +143,11 @@ export default function ComposeScreen() {
       );
       queryClient.invalidateQueries({ queryKey: ["posts"] });
       queryClient.invalidateQueries({ queryKey: ["posts-list"] });
-    } catch (e) {
+    } catch (e: unknown) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Alert.alert("Failed", "Could not submit post. Please try again.");
+      let msg = "Could not submit post.";
+      if (e instanceof Error) msg += `\n${e.message}`;
+      Alert.alert("Failed", msg);
     } finally {
       setSubmitting(false);
     }

@@ -1,5 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
+import axios from "axios";
 import { router } from "expo-router";
 import React, { useMemo, useState } from "react";
 import {
@@ -16,6 +17,24 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PostizPost, usePostiz } from "@/context/PostizContext";
 import { useColors } from "@/hooks/useColors";
 import { StatusBadge } from "@/components/StatusBadge";
+
+function extractError(err: unknown): string {
+  if (axios.isAxiosError(err)) {
+    const status = err.response?.status;
+    const data = err.response?.data;
+    if (data) {
+      const body =
+        typeof data === "string"
+          ? data.slice(0, 200)
+          : (data?.message ?? data?.error ?? JSON.stringify(data)).toString().slice(0, 200);
+      return status ? `HTTP ${status}: ${body}` : body;
+    }
+    if (status) return `HTTP ${status} — ${err.message}`;
+    if (err.message) return err.message;
+  }
+  if (err instanceof Error) return err.message;
+  return "Unknown error";
+}
 
 function formatDate(date: Date): string {
   const y = date.getFullYear();
@@ -188,6 +207,9 @@ export default function CalendarScreen() {
           <Feather name="alert-circle" size={24} color={colors.error} />
           <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
             Failed to load posts
+          </Text>
+          <Text style={[styles.emptyText, { color: colors.error, fontSize: 11 }]} selectable>
+            {extractError(error)}
           </Text>
           <TouchableOpacity onPress={() => refetch()} style={styles.retryBtn}>
             <Text style={[styles.retryText, { color: colors.primary }]}>Retry</Text>
