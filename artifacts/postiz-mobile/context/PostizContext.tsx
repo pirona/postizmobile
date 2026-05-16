@@ -67,7 +67,7 @@ function createClient(apiKey: string, baseUrl: string): AxiosInstance {
   const instance = axios.create({
     baseURL: normalizedUrl,
     headers: {
-      Authorization: `Bearer ${apiKey}`,
+      Authorization: apiKey,
       "Content-Type": "application/json",
     },
     timeout: 15000,

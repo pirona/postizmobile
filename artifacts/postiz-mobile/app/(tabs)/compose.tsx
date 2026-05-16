@@ -95,7 +95,7 @@ export default function ComposeScreen() {
       }
       const uploadRes = await expoFetch(`${baseUrl}/upload`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}` },
+        headers: { Authorization: apiKey },
         body: formData,
       });
       const data = await uploadRes.json() as PostizUploadResult;
