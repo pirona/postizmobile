@@ -129,7 +129,7 @@ export function PostCard({ post, onDelete }: PostCardProps) {
               </Text>
             )}
           </View>
-          <StatusBadge status={post.status} />
+          <StatusBadge status={post.state} />
         </View>
         <Text style={[styles.content, { color: colors.foreground }]}>
           {truncatedContent}
