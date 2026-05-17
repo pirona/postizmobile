@@ -35,6 +35,7 @@ export interface PostizPost {
   integrations?: PostizIntegration[];
   image?: PostizMediaItem[];
   group?: string;
+  errorMessage?: string;
 }
 
 export interface PostizUploadResult {

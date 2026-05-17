@@ -5,7 +5,8 @@ import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { fetch as expoFetch } from "expo/fetch";
-import React, { useState } from "react";
+import { useLocalSearchParams } from "expo-router";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -29,6 +30,10 @@ export default function ComposeScreen() {
   const insets = useSafeAreaInsets();
   const { client, isConfigured, apiKey, baseUrl } = usePostiz();
   const queryClient = useQueryClient();
+  const { prefillContent, prefillIntegrationIds } = useLocalSearchParams<{
+    prefillContent?: string;
+    prefillIntegrationIds?: string;
+  }>();
   const [content, setContent] = useState("");
   const [selectedChannels, setSelectedChannels] = useState<string[]>([]);
   const [postNow, setPostNow] = useState(false);
@@ -40,6 +45,13 @@ export default function ComposeScreen() {
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (prefillContent) setContent(String(prefillContent));
+    if (prefillIntegrationIds) {
+      setSelectedChannels(String(prefillIntegrationIds).split(",").filter(Boolean));
+    }
+  }, [prefillContent, prefillIntegrationIds]);
 
   const { data: integrations, isLoading: loadingIntegrations } =
     useQuery<PostizIntegration[]>({
