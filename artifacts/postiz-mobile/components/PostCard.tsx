@@ -139,6 +139,19 @@ export function PostCard({ post, onDelete, onLongPress }: PostCardProps) {
           {truncatedContent}
         </Text>
         <View style={styles.footer}>
+          {integrations.length > 0 && (
+            <>
+              <Text style={[styles.accountName, { color: colors.mutedForeground }]} numberOfLines={1}>
+                {integrations
+                  .slice(0, 2)
+                  .map((i) => i.name || i.identifier || "")
+                  .filter(Boolean)
+                  .join(", ")}
+                {integrations.length > 2 ? ` +${integrations.length - 2}` : ""}
+              </Text>
+              <Text style={[styles.dot, { color: colors.mutedForeground }]}>·</Text>
+            </>
+          )}
           <Feather name="clock" size={12} color={colors.mutedForeground} />
           <Text style={[styles.date, { color: colors.mutedForeground }]}>
             {formatDate(post.publishDate)}
@@ -190,6 +203,15 @@ const styles = StyleSheet.create({
   date: {
     fontSize: 12,
     fontFamily: "Inter_400Regular",
+  },
+  accountName: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    flexShrink: 1,
+  },
+  dot: {
+    fontSize: 12,
+    marginHorizontal: 3,
   },
   deleteAction: {
     width: 72,
