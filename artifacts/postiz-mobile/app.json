@@ -48,7 +48,6 @@
           "sounds": []
         }
       ],
-      "./plugins/withAndroidReleaseSigning"
     ],
     "experiments": {
       "typedRoutes": true,
