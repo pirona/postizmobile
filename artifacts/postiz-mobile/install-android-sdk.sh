@@ -36,7 +36,7 @@ sdkmanager \
   "platform-tools" \
   "platforms;android-35" \
   "build-tools;35.0.0" \
-  "ndk;28.0.12433566"
+  "ndk;28.2.13676358"
 
 info "Done. Add this to your ~/.bashrc or ~/.zshrc:"
 echo ""
