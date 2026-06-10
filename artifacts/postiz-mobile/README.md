@@ -38,8 +38,8 @@ No expo.dev account needed for builds.
 ### Install dependencies
 
 ```bash
-git clone ssh://gitea@homegit.gyozamancave.fr:2222/billisdead/Postiz-android.git
-cd Postiz-android
+git clone https://github.com/pirona/postiz-android.git
+cd postiz-android
 pnpm install
 ```
 
