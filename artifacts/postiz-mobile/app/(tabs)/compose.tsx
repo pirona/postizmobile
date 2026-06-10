@@ -24,9 +24,12 @@ import {
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChannelChip } from "@/components/ChannelChip";
+import { MediaLibraryModal } from "@/components/MediaLibraryModal";
 import { PostizIntegration, PostizUploadResult, usePostiz } from "@/context/PostizContext";
 import { useColors } from "@/hooks/useColors";
+
 const DRAFT_STORAGE_KEY = "postiz_local_draft";
+const MAX_IMAGES = 4;
 
 const NETWORK_CHAR_LIMITS: Record<string, number> = {
   twitter: 280, x: 280,
@@ -36,6 +39,16 @@ const NETWORK_CHAR_LIMITS: Record<string, number> = {
   youtube: 5000,
   tiktok: 2200,
 };
+
+type MediaItem =
+  | { type: "local"; uri: string }
+  | { type: "uploaded"; id: string; path: string };
+
+function resolveMediaUrl(path: string, baseUrl: string): string {
+  if (path.startsWith("http://") || path.startsWith("https://")) return path;
+  const origin = baseUrl.replace(/\/api\/.*$/, "");
+  return `${origin}/${path.replace(/^\//, "")}`;
+}
 
 export default function ComposeScreen() {
   const colors = useColors();
@@ -49,6 +62,7 @@ export default function ComposeScreen() {
       prefillImagePath?: string;
       prefillImageId?: string;
     }>();
+
   const [content, setContent] = useState("");
   const [selectedChannels, setSelectedChannels] = useState<string[]>([]);
   const [postNow, setPostNow] = useState(false);
@@ -57,22 +71,19 @@ export default function ComposeScreen() {
   );
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
-  const [imageUri, setImageUri] = useState<string | null>(null);
-  const [existingMedia, setExistingMedia] = useState<Array<{ id: string; path: string }>>([]);
+  const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
+  const [showMediaLibrary, setShowMediaLibrary] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [draftBanner, setDraftBanner] = useState(false);
 
   useEffect(() => {
-    if (prefillContent) {
-      setContent(String(prefillContent));
-    }
+    if (prefillContent) setContent(String(prefillContent));
     if (prefillIntegrationIds) {
       setSelectedChannels(String(prefillIntegrationIds).split(",").filter(Boolean));
     }
     if (prefillImagePath && prefillImageId) {
-      setExistingMedia([{ id: String(prefillImageId), path: String(prefillImagePath) }]);
-      setImageUri(String(prefillImagePath));
+      setMediaItems([{ type: "uploaded", id: String(prefillImageId), path: String(prefillImagePath) }]);
     }
   }, [prefillContent, prefillIntegrationIds, prefillImagePath, prefillImageId]);
 
@@ -130,8 +141,6 @@ export default function ComposeScreen() {
     } catch {}
   };
 
-  const dismissDraft = () => setDraftBanner(false);
-
   const toggleChannel = (id: string) => {
     setSelectedChannels((prev) =>
       prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]
@@ -139,68 +148,86 @@ export default function ComposeScreen() {
   };
 
   const pickImage = async () => {
+    if (mediaItems.length >= MAX_IMAGES) {
+      Alert.alert("Max images", `You can add up to ${MAX_IMAGES} images per post.`);
+      return;
+    }
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
       Alert.alert("Permission required", "Allow access to your photo library.");
       return;
     }
+    const remaining = MAX_IMAGES - mediaItems.length;
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
+      allowsMultipleSelection: true,
+      selectionLimit: remaining,
       allowsEditing: false,
       quality: 1,
     });
-    if (!result.canceled && result.assets[0]) {
-      const asset = result.assets[0];
+    if (!result.canceled && result.assets.length > 0) {
       const MAX_DIM = 1920;
-      const w = asset.width ?? 0;
-      const h = asset.height ?? 0;
-      const needsResize = w > MAX_DIM || h > MAX_DIM;
-      if (needsResize) {
-        const landscape = w >= h;
-        const resized = await ImageManipulator.manipulateAsync(
-          asset.uri,
-          [{ resize: landscape ? { width: MAX_DIM } : { height: MAX_DIM } }],
-          { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG }
-        );
-        setImageUri(resized.uri);
-      } else {
-        setImageUri(asset.uri);
+      const processed: string[] = [];
+      for (const asset of result.assets) {
+        const w = asset.width ?? 0;
+        const h = asset.height ?? 0;
+        if (w > MAX_DIM || h > MAX_DIM) {
+          const landscape = w >= h;
+          const resized = await ImageManipulator.manipulateAsync(
+            asset.uri,
+            [{ resize: landscape ? { width: MAX_DIM } : { height: MAX_DIM } }],
+            { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG }
+          );
+          processed.push(resized.uri);
+        } else {
+          processed.push(asset.uri);
+        }
       }
-      setExistingMedia([]);
+      setMediaItems((prev) =>
+        [...prev, ...processed.map((uri): MediaItem => ({ type: "local", uri }))].slice(0, MAX_IMAGES)
+      );
     }
   };
 
-  const removeImage = () => {
-    setImageUri(null);
-    setExistingMedia([]);
+  const removeMediaItem = (index: number) => {
+    setMediaItems((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const uploadImage = async (): Promise<PostizUploadResult> => {
+  const buildMediaPayload = async (): Promise<Array<{ id: string; path: string }>> => {
     setUploading(true);
     try {
-      const formData = new FormData();
-      if (Platform.OS === "web") {
-        const response = await expoFetch(imageUri!);
-        const blob = await response.blob();
-        formData.append("file", blob, "upload.jpg");
-      } else {
-        formData.append("file", {
-          uri: imageUri!,
-          name: "upload.jpg",
-          type: "image/jpeg",
-        } as unknown as Blob);
+      const result: Array<{ id: string; path: string }> = [];
+      for (const item of mediaItems) {
+        if (item.type === "uploaded") {
+          result.push({ id: item.id, path: item.path });
+          continue;
+        }
+        const formData = new FormData();
+        if (Platform.OS === "web") {
+          const response = await expoFetch(item.uri);
+          const blob = await response.blob();
+          formData.append("file", blob, "upload.jpg");
+        } else {
+          formData.append("file", {
+            uri: item.uri,
+            name: "upload.jpg",
+            type: "image/jpeg",
+          } as unknown as Blob);
+        }
+        // eslint-disable-next-line no-undef
+        const uploadRes = await globalThis.fetch(`${baseUrl}/upload`, {
+          method: "POST",
+          headers: { Authorization: apiKey },
+          body: formData,
+        });
+        if (!uploadRes.ok) {
+          const raw = await uploadRes.text().catch(() => uploadRes.statusText);
+          throw new Error(`Upload HTTP ${uploadRes.status}: ${raw.slice(0, 200)}`);
+        }
+        const uploaded = (await uploadRes.json()) as PostizUploadResult;
+        result.push({ id: uploaded.id, path: uploaded.path });
       }
-      // eslint-disable-next-line no-undef
-      const uploadRes = await globalThis.fetch(`${baseUrl}/upload`, {
-        method: "POST",
-        headers: { Authorization: apiKey },
-        body: formData,
-      });
-      if (!uploadRes.ok) {
-        const raw = await uploadRes.text().catch(() => uploadRes.statusText);
-        throw new Error(`Upload HTTP ${uploadRes.status}: ${raw.slice(0, 200)}`);
-      }
-      return await uploadRes.json() as PostizUploadResult;
+      return result;
     } finally {
       setUploading(false);
     }
@@ -219,25 +246,16 @@ export default function ComposeScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setSubmitting(true);
     try {
-      let media: Array<{ id: string; path: string }> = [];
-      const isLocalFile = imageUri && !imageUri.startsWith("http");
-      if (imageUri && isLocalFile) {
-        const uploaded = await uploadImage();
-        media = [{ id: uploaded.id, path: uploaded.path }];
-      } else if (existingMedia.length > 0) {
-        media = existingMedia;
-      }
+      const media = mediaItems.length > 0 ? await buildMediaPayload() : [];
       const payload = {
         type: postNow ? "now" : "schedule",
         date: postNow ? new Date().toISOString() : scheduleDate.toISOString(),
         shortLink: false,
         tags: [] as string[],
-        posts: selectedChannels.map((integrationId) => {
-          return {
-            integration: { id: integrationId },
-            value: [{ content: content.trim(), image: media }],
-          };
-        }),
+        posts: selectedChannels.map((integrationId) => ({
+          integration: { id: integrationId },
+          value: [{ content: content.trim(), image: media }],
+        })),
       };
       const body = JSON.stringify(payload);
       console.log("[compose] POST", `${baseUrl}/posts`, body);
@@ -245,10 +263,7 @@ export default function ComposeScreen() {
       // eslint-disable-next-line no-undef
       const res = await globalThis.fetch(`${baseUrl}/posts`, {
         method: "POST",
-        headers: {
-          Authorization: apiKey,
-          "Content-Type": "application/json",
-        },
+        headers: { Authorization: apiKey, "Content-Type": "application/json" },
         body,
       });
 
@@ -256,7 +271,7 @@ export default function ComposeScreen() {
         let detail = "";
         try {
           const raw = await res.text();
-          console.log("[compose] 400 body:", raw);
+          console.log("[compose] error body:", raw);
           detail = raw.slice(0, 500);
         } catch {
           detail = res.statusText;
@@ -286,18 +301,13 @@ export default function ComposeScreen() {
     setContent("");
     setSelectedChannels([]);
     setPostNow(false);
-    setImageUri(null);
-    setExistingMedia([]);
+    setMediaItems([]);
     setDraftBanner(false);
     setScheduleDate(new Date(Date.now() + 60 * 60 * 1000));
   };
 
   const formatDateLabel = (d: Date) =>
-    d.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
+    d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
   const formatTimeLabel = (d: Date) =>
     d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
@@ -306,447 +316,313 @@ export default function ComposeScreen() {
     return (
       <View style={[styles.centered, { backgroundColor: colors.background }]}>
         <Feather name="lock" size={32} color={colors.mutedForeground} />
-        <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-          Not Configured
-        </Text>
-        <Text style={[styles.hint, { color: colors.mutedForeground }]}>
-          Add your API key in Settings
-        </Text>
+        <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Not Configured</Text>
+        <Text style={[styles.hint, { color: colors.mutedForeground }]}>Add your API key in Settings</Text>
       </View>
     );
   }
 
   return (
-    <KeyboardAwareScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={[
-        styles.container,
-        {
-          paddingTop: Platform.OS === "web" ? 67 : 16,
-          paddingBottom: Platform.OS === "web" ? 100 : insets.bottom + 80,
-        },
-      ]}
-      bottomOffset={80}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-    >
-      {draftBanner && (
-        <View style={[styles.draftBanner, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Feather name="file-text" size={14} color={colors.primary} />
-          <Text style={[styles.draftBannerText, { color: colors.foreground }]}>
-            You have a saved draft
-          </Text>
-          <TouchableOpacity onPress={restoreDraft} activeOpacity={0.7}>
-            <Text style={[styles.draftBannerAction, { color: colors.primary }]}>Restore</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={dismissDraft} activeOpacity={0.7}>
-            <Feather name="x" size={14} color={colors.mutedForeground} />
-          </TouchableOpacity>
-        </View>
-      )}
-
-      <View
-        style={[
-          styles.textArea,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <TextInput
-          style={[styles.textInput, { color: colors.foreground }]}
-          placeholder="What do you want to post?"
-          placeholderTextColor={colors.mutedForeground}
-          multiline
-          value={content}
-          onChangeText={setContent}
-          maxLength={effectiveCharLimit}
-          textAlignVertical="top"
-        />
-        <View style={styles.charCountRow}>
-          {effectiveCharLimit < 3000 && selectedChannels.length > 0 && (
-            <Text style={[styles.charCountLabel, { color: colors.mutedForeground }]}>
-              limit: {effectiveCharLimit}
-            </Text>
-          )}
-          <Text
-            style={[
-              styles.charCount,
-              {
-                color:
-                  content.length >= effectiveCharLimit
-                    ? colors.error
-                    : content.length > effectiveCharLimit * 0.9
-                    ? colors.warning
-                    : colors.mutedForeground,
-              },
-            ]}
-          >
-            {content.length}/{effectiveCharLimit}
-          </Text>
-        </View>
-      </View>
-
-      {imageUri && (
-        <View style={styles.imagePreviewWrap}>
-          <Image
-            source={{ uri: imageUri }}
-            style={[styles.imagePreview, { borderColor: colors.border }]}
-            contentFit="cover"
-          />
-          <TouchableOpacity
-            onPress={removeImage}
-            style={[styles.removeImg, { backgroundColor: colors.destructive }]}
-          >
-            <Feather name="x" size={12} color="#fff" />
-          </TouchableOpacity>
-        </View>
-      )}
-
-      <TouchableOpacity
-        onPress={pickImage}
-        activeOpacity={0.7}
-        style={[
-          styles.mediaBtn,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <Feather name="image" size={16} color={colors.mutedForeground} />
-        <Text style={[styles.mediaBtnText, { color: colors.mutedForeground }]}>
-          {imageUri ? "Change image" : "Add image"}
-        </Text>
-      </TouchableOpacity>
-
-      <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>
-        CHANNELS
-      </Text>
-
-      {loadingIntegrations ? (
-        <ActivityIndicator color={colors.primary} style={{ marginVertical: 8 }} />
-      ) : (integrations ?? []).length === 0 ? (
-        <Text style={[styles.hint, { color: colors.mutedForeground }]}>
-          No channels found. Add integrations in your Postiz instance.
-        </Text>
-      ) : (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.channelList}
-        >
-          {(integrations ?? []).map((intg) => (
-            <ChannelChip
-              key={intg.id}
-              integration={intg}
-              selected={selectedChannels.includes(intg.id)}
-              onToggle={() => toggleChannel(intg.id)}
-            />
-          ))}
-        </ScrollView>
-      )}
-
-      <View
-        style={[
-          styles.scheduleRow,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <View style={styles.scheduleRowLeft}>
-          <Feather name="zap" size={16} color={colors.primary} />
-          <Text style={[styles.scheduleLabel, { color: colors.foreground }]}>
-            Post now
-          </Text>
-        </View>
-        <Switch
-          value={postNow}
-          onValueChange={setPostNow}
-          trackColor={{ false: colors.muted, true: colors.primary }}
-          thumbColor={colors.primaryForeground}
-        />
-      </View>
-
-      {!postNow && (
-        <View style={styles.dateTimeRow}>
-          <TouchableOpacity
-            onPress={() => {
-              setShowTimePicker(false);
-              setShowDatePicker((v) => !v);
-            }}
-            style={[
-              styles.dateBtn,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-            activeOpacity={0.7}
-          >
-            <Feather name="calendar" size={14} color={colors.primary} />
-            <Text style={[styles.dateBtnText, { color: colors.foreground }]}>
-              {formatDateLabel(scheduleDate)}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => {
-              setShowDatePicker(false);
-              setShowTimePicker((v) => !v);
-            }}
-            style={[
-              styles.dateBtn,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-            activeOpacity={0.7}
-          >
-            <Feather name="clock" size={14} color={colors.primary} />
-            <Text style={[styles.dateBtnText, { color: colors.foreground }]}>
-              {formatTimeLabel(scheduleDate)}
-            </Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {showDatePicker && (
-        <DateTimePicker
-          value={scheduleDate}
-          mode="date"
-          display={Platform.OS === "ios" ? "spinner" : "default"}
-          minimumDate={new Date()}
-          textColor={colors.foreground}
-          accentColor={colors.primary}
-          onChange={(_: unknown, date?: Date) => {
-            if (Platform.OS !== "ios") setShowDatePicker(false);
-            if (date) {
-              const merged = new Date(scheduleDate);
-              merged.setFullYear(date.getFullYear(), date.getMonth(), date.getDate());
-              setScheduleDate(merged);
-            }
-          }}
-        />
-      )}
-
-      {showTimePicker && (
-        <DateTimePicker
-          value={scheduleDate}
-          mode="time"
-          display={Platform.OS === "ios" ? "spinner" : "default"}
-          textColor={colors.foreground}
-          accentColor={colors.primary}
-          onChange={(_: unknown, date?: Date) => {
-            if (Platform.OS !== "ios") setShowTimePicker(false);
-            if (date) {
-              const merged = new Date(scheduleDate);
-              merged.setHours(date.getHours(), date.getMinutes());
-              setScheduleDate(merged);
-            }
-          }}
-        />
-      )}
-
-      <TouchableOpacity
-        onPress={saveDraft}
-        activeOpacity={0.7}
-        disabled={submitting || uploading || !content.trim()}
-        style={[styles.draftBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
-      >
-        <Feather name="file-text" size={14} color={colors.mutedForeground} />
-        <Text style={[styles.draftBtnText, { color: colors.mutedForeground }]}>Save Draft</Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        onPress={handleSubmit}
-        activeOpacity={0.85}
-        disabled={submitting || uploading}
-        style={[
-          styles.submitBtn,
+    <>
+      <KeyboardAwareScrollView
+        style={{ flex: 1, backgroundColor: colors.background }}
+        contentContainerStyle={[
+          styles.container,
           {
-            backgroundColor:
-              submitting || uploading ? colors.muted : colors.primary,
+            paddingTop: Platform.OS === "web" ? 67 : 16,
+            paddingBottom: Platform.OS === "web" ? 100 : insets.bottom + 80,
           },
         ]}
+        bottomOffset={80}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        {submitting || uploading ? (
-          <ActivityIndicator color={colors.primaryForeground} size="small" />
-        ) : (
-          <>
-            <Feather
-              name={postNow ? "send" : "clock"}
-              size={16}
-              color={colors.primaryForeground}
-            />
-            <Text style={[styles.submitText, { color: colors.primaryForeground }]}>
-              {postNow ? "Publish Now" : "Schedule Post"}
-            </Text>
-          </>
+        {draftBanner && (
+          <View style={[styles.draftBanner, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Feather name="file-text" size={14} color={colors.primary} />
+            <Text style={[styles.draftBannerText, { color: colors.foreground }]}>You have a saved draft</Text>
+            <TouchableOpacity onPress={restoreDraft} activeOpacity={0.7}>
+              <Text style={[styles.draftBannerAction, { color: colors.primary }]}>Restore</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setDraftBanner(false)} activeOpacity={0.7}>
+              <Feather name="x" size={14} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          </View>
         )}
-      </TouchableOpacity>
-    </KeyboardAwareScrollView>
+
+        <View style={[styles.textArea, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <TextInput
+            style={[styles.textInput, { color: colors.foreground }]}
+            placeholder="What do you want to post?"
+            placeholderTextColor={colors.mutedForeground}
+            multiline
+            value={content}
+            onChangeText={setContent}
+            maxLength={effectiveCharLimit}
+            textAlignVertical="top"
+          />
+          <View style={styles.charCountRow}>
+            {effectiveCharLimit < 3000 && selectedChannels.length > 0 && (
+              <Text style={[styles.charCountLabel, { color: colors.mutedForeground }]}>
+                limit: {effectiveCharLimit}
+              </Text>
+            )}
+            <Text
+              style={[
+                styles.charCount,
+                {
+                  color:
+                    content.length >= effectiveCharLimit
+                      ? colors.error
+                      : content.length > effectiveCharLimit * 0.9
+                      ? colors.warning
+                      : colors.mutedForeground,
+                },
+              ]}
+            >
+              {content.length}/{effectiveCharLimit}
+            </Text>
+          </View>
+        </View>
+
+        {mediaItems.length > 0 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.imageRow}
+          >
+            {mediaItems.map((item, idx) => {
+              const uri =
+                item.type === "local"
+                  ? item.uri
+                  : resolveMediaUrl(item.path, baseUrl);
+              return (
+                <View key={idx} style={styles.imageThumbWrap}>
+                  <Image
+                    source={{ uri }}
+                    style={[styles.imageThumb, { borderColor: colors.border }]}
+                    contentFit="cover"
+                  />
+                  <TouchableOpacity
+                    onPress={() => removeMediaItem(idx)}
+                    style={[styles.removeImg, { backgroundColor: colors.destructive }]}
+                  >
+                    <Feather name="x" size={12} color="#fff" />
+                  </TouchableOpacity>
+                  {item.type === "uploaded" && (
+                    <View style={[styles.uploadedBadge, { backgroundColor: colors.success }]}>
+                      <Feather name="cloud" size={8} color="#fff" />
+                    </View>
+                  )}
+                </View>
+              );
+            })}
+          </ScrollView>
+        )}
+
+        {mediaItems.length < MAX_IMAGES && (
+          <View style={styles.mediaBtnsRow}>
+            <TouchableOpacity
+              onPress={pickImage}
+              activeOpacity={0.7}
+              style={[styles.mediaBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
+            >
+              <Feather name="image" size={16} color={colors.mutedForeground} />
+              <Text style={[styles.mediaBtnText, { color: colors.mutedForeground }]}>
+                {mediaItems.length === 0 ? "Add image" : "Add more"}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setShowMediaLibrary(true)}
+              activeOpacity={0.7}
+              style={[styles.mediaBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
+            >
+              <Feather name="folder" size={16} color={colors.mutedForeground} />
+              <Text style={[styles.mediaBtnText, { color: colors.mutedForeground }]}>Library</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>CHANNELS</Text>
+
+        {loadingIntegrations ? (
+          <ActivityIndicator color={colors.primary} style={{ marginVertical: 8 }} />
+        ) : (integrations ?? []).length === 0 ? (
+          <Text style={[styles.hint, { color: colors.mutedForeground }]}>
+            No channels found. Add integrations in your Postiz instance.
+          </Text>
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.channelList}
+          >
+            {(integrations ?? []).map((intg) => (
+              <ChannelChip
+                key={intg.id}
+                integration={intg}
+                selected={selectedChannels.includes(intg.id)}
+                onToggle={() => toggleChannel(intg.id)}
+              />
+            ))}
+          </ScrollView>
+        )}
+
+        <View style={[styles.scheduleRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.scheduleRowLeft}>
+            <Feather name="zap" size={16} color={colors.primary} />
+            <Text style={[styles.scheduleLabel, { color: colors.foreground }]}>Post now</Text>
+          </View>
+          <Switch
+            value={postNow}
+            onValueChange={setPostNow}
+            trackColor={{ false: colors.muted, true: colors.primary }}
+            thumbColor={colors.primaryForeground}
+          />
+        </View>
+
+        {!postNow && (
+          <View style={styles.dateTimeRow}>
+            <TouchableOpacity
+              onPress={() => { setShowTimePicker(false); setShowDatePicker((v) => !v); }}
+              style={[styles.dateBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
+              activeOpacity={0.7}
+            >
+              <Feather name="calendar" size={14} color={colors.primary} />
+              <Text style={[styles.dateBtnText, { color: colors.foreground }]}>
+                {formatDateLabel(scheduleDate)}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => { setShowDatePicker(false); setShowTimePicker((v) => !v); }}
+              style={[styles.dateBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
+              activeOpacity={0.7}
+            >
+              <Feather name="clock" size={14} color={colors.primary} />
+              <Text style={[styles.dateBtnText, { color: colors.foreground }]}>
+                {formatTimeLabel(scheduleDate)}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {showDatePicker && (
+          <DateTimePicker
+            value={scheduleDate}
+            mode="date"
+            display={Platform.OS === "ios" ? "spinner" : "default"}
+            minimumDate={new Date()}
+            textColor={colors.foreground}
+            accentColor={colors.primary}
+            onChange={(_: unknown, date?: Date) => {
+              if (Platform.OS !== "ios") setShowDatePicker(false);
+              if (date) {
+                const merged = new Date(scheduleDate);
+                merged.setFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+                setScheduleDate(merged);
+              }
+            }}
+          />
+        )}
+
+        {showTimePicker && (
+          <DateTimePicker
+            value={scheduleDate}
+            mode="time"
+            display={Platform.OS === "ios" ? "spinner" : "default"}
+            textColor={colors.foreground}
+            accentColor={colors.primary}
+            onChange={(_: unknown, date?: Date) => {
+              if (Platform.OS !== "ios") setShowTimePicker(false);
+              if (date) {
+                const merged = new Date(scheduleDate);
+                merged.setHours(date.getHours(), date.getMinutes());
+                setScheduleDate(merged);
+              }
+            }}
+          />
+        )}
+
+        <TouchableOpacity
+          onPress={saveDraft}
+          activeOpacity={0.7}
+          disabled={submitting || uploading || !content.trim()}
+          style={[styles.draftBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
+        >
+          <Feather name="file-text" size={14} color={colors.mutedForeground} />
+          <Text style={[styles.draftBtnText, { color: colors.mutedForeground }]}>Save Draft</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={handleSubmit}
+          activeOpacity={0.85}
+          disabled={submitting || uploading}
+          style={[
+            styles.submitBtn,
+            { backgroundColor: submitting || uploading ? colors.muted : colors.primary },
+          ]}
+        >
+          {submitting || uploading ? (
+            <ActivityIndicator color={colors.primaryForeground} size="small" />
+          ) : (
+            <>
+              <Feather name={postNow ? "send" : "clock"} size={16} color={colors.primaryForeground} />
+              <Text style={[styles.submitText, { color: colors.primaryForeground }]}>
+                {postNow ? "Publish Now" : "Schedule Post"}
+              </Text>
+            </>
+          )}
+        </TouchableOpacity>
+      </KeyboardAwareScrollView>
+
+      <MediaLibraryModal
+        visible={showMediaLibrary}
+        baseUrl={baseUrl}
+        apiKey={apiKey}
+        maxSelect={MAX_IMAGES - mediaItems.length}
+        onClose={() => setShowMediaLibrary(false)}
+        onSelect={(items) => {
+          setMediaItems((prev) =>
+            [...prev, ...items.map((i): MediaItem => ({ type: "uploaded", id: i.id, path: i.path }))].slice(0, MAX_IMAGES)
+          );
+          setShowMediaLibrary(false);
+        }}
+      />
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    paddingHorizontal: 16,
-    gap: 14,
-  },
-  centered: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-  },
-  textArea: {
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 14,
-    minHeight: 140,
-  },
-  textInput: {
-    fontSize: 15,
-    fontFamily: "Inter_400Regular",
-    lineHeight: 22,
-    minHeight: 100,
-  },
-  charCountRow: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    alignItems: "center",
-    gap: 6,
-    marginTop: 4,
-  },
-  charCountLabel: {
-    fontSize: 10,
-    fontFamily: "Inter_400Regular",
-  },
-  charCount: {
-    fontSize: 11,
-    fontFamily: "Inter_400Regular",
-  },
-  draftBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  draftBannerText: {
-    flex: 1,
-    fontSize: 13,
-    fontFamily: "Inter_400Regular",
-  },
-  draftBannerAction: {
-    fontSize: 13,
-    fontFamily: "Inter_600SemiBold",
-  },
-  draftBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  draftBtnText: {
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-  },
-  imagePreviewWrap: {
-    position: "relative",
-    alignSelf: "flex-start",
-  },
-  imagePreview: {
-    width: 120,
-    height: 120,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  removeImg: {
-    position: "absolute",
-    top: 4,
-    right: 4,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  mediaBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignSelf: "flex-start",
-  },
-  mediaBtnText: {
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-  },
-  sectionLabel: {
-    fontSize: 11,
-    fontFamily: "Inter_600SemiBold",
-    letterSpacing: 0.8,
-    marginBottom: -6,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontFamily: "Inter_600SemiBold",
-  },
-  hint: {
-    fontSize: 13,
-    fontFamily: "Inter_400Regular",
-    textAlign: "center",
-  },
-  channelList: {
-    flexDirection: "row",
-    gap: 8,
-    flexWrap: "wrap",
-  },
-  scheduleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  scheduleRowLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  scheduleLabel: {
-    fontSize: 15,
-    fontFamily: "Inter_500Medium",
-  },
-  dateTimeRow: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  dateBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  dateBtnText: {
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-  },
-  submitBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 14,
-    borderRadius: 14,
-    marginTop: 4,
-  },
-  submitText: {
-    fontSize: 15,
-    fontFamily: "Inter_600SemiBold",
-  },
+  container: { paddingHorizontal: 16, gap: 14 },
+  centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10 },
+  textArea: { borderRadius: 14, borderWidth: 1, padding: 14, minHeight: 140 },
+  textInput: { fontSize: 15, fontFamily: "Inter_400Regular", lineHeight: 22, minHeight: 100 },
+  charCountRow: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 6, marginTop: 4 },
+  charCountLabel: { fontSize: 10, fontFamily: "Inter_400Regular" },
+  charCount: { fontSize: 11, fontFamily: "Inter_400Regular" },
+  draftBanner: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, borderWidth: 1 },
+  draftBannerText: { flex: 1, fontSize: 13, fontFamily: "Inter_400Regular" },
+  draftBannerAction: { fontSize: 13, fontFamily: "Inter_600SemiBold" },
+  draftBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10, borderRadius: 12, borderWidth: 1 },
+  draftBtnText: { fontSize: 13, fontFamily: "Inter_500Medium" },
+  imageRow: { gap: 10, paddingRight: 4 },
+  imageThumbWrap: { position: "relative" },
+  imageThumb: { width: 100, height: 100, borderRadius: 10, borderWidth: 1 },
+  removeImg: { position: "absolute", top: 4, right: 4, width: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  uploadedBadge: { position: "absolute", bottom: 4, left: 4, width: 16, height: 16, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  mediaBtnsRow: { flexDirection: "row", gap: 8 },
+  mediaBtn: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, borderWidth: 1 },
+  mediaBtnText: { fontSize: 13, fontFamily: "Inter_500Medium" },
+  sectionLabel: { fontSize: 11, fontFamily: "Inter_600SemiBold", letterSpacing: 0.8, marginBottom: -6 },
+  sectionTitle: { fontSize: 18, fontFamily: "Inter_600SemiBold" },
+  hint: { fontSize: 13, fontFamily: "Inter_400Regular", textAlign: "center" },
+  channelList: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
+  scheduleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 12, borderRadius: 12, borderWidth: 1 },
+  scheduleRowLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
+  scheduleLabel: { fontSize: 15, fontFamily: "Inter_500Medium" },
+  dateTimeRow: { flexDirection: "row", gap: 10 },
+  dateBtn: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, borderWidth: 1 },
+  dateBtnText: { fontSize: 13, fontFamily: "Inter_500Medium" },
+  submitBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 14, borderRadius: 14, marginTop: 4 },
+  submitText: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
 });
