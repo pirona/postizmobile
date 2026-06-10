@@ -4,6 +4,7 @@ import DateTimePicker from "@react-native-community/datetimepicker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
+import * as ImageManipulator from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { fetch as expoFetch } from "expo/fetch";
 import { useLocalSearchParams } from "expo-router";
@@ -146,10 +147,25 @@ export default function ComposeScreen() {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       allowsEditing: false,
-      quality: 0.85,
+      quality: 1,
     });
     if (!result.canceled && result.assets[0]) {
-      setImageUri(result.assets[0].uri);
+      const asset = result.assets[0];
+      const MAX_DIM = 1920;
+      const w = asset.width ?? 0;
+      const h = asset.height ?? 0;
+      const needsResize = w > MAX_DIM || h > MAX_DIM;
+      if (needsResize) {
+        const landscape = w >= h;
+        const resized = await ImageManipulator.manipulateAsync(
+          asset.uri,
+          [{ resize: landscape ? { width: MAX_DIM } : { height: MAX_DIM } }],
+          { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG }
+        );
+        setImageUri(resized.uri);
+      } else {
+        setImageUri(asset.uri);
+      }
       setExistingMedia([]);
     }
   };
