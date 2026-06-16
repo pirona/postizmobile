@@ -152,13 +152,14 @@ export default function PostsScreen() {
 
   const handlePrefillCompose = (post: PostizPost) => {
     const integrations = post.integrations ?? (post.integration ? [post.integration] : []);
-    router.push({
-      pathname: "/(tabs)/compose",
-      params: {
-        prefillContent: stripHtml(post.content),
-        prefillIntegrationIds: integrations.map((i) => i.id).join(","),
-      },
-    });
+    const params: Record<string, string> = {
+      prefillContent: stripHtml(post.content),
+      prefillIntegrationIds: integrations.map((i) => i.id).join(","),
+    };
+    if (post.image?.length) {
+      params.prefillImages = JSON.stringify(post.image);
+    }
+    router.push({ pathname: "/(tabs)/compose", params });
   };
 
   const startReschedule = (post: PostizPost) => {

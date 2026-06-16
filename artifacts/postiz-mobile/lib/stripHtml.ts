@@ -1,4 +1,5 @@
-export function stripHtml(html: string): string {
+export function stripHtml(html: string | null | undefined): string {
+  if (!html) return "";
   // Decode entities first so encoded tags like &lt;p&gt; are also stripped
   let s = html
     .replace(/&amp;/g, "&")
