@@ -77,6 +77,7 @@ export default function ComposeScreen() {
 
   const [content, setContent] = useState("");
   const [selectedChannels, setSelectedChannels] = useState<string[]>([]);
+  const [instagramPostType, setInstagramPostType] = useState<"post" | "story">("post");
   const [postNow, setPostNow] = useState(false);
   const [scheduleDate, setScheduleDate] = useState(
     () => new Date(Date.now() + 60 * 60 * 1000)
@@ -217,6 +218,13 @@ export default function ComposeScreen() {
     return Math.min(...limits);
   }, [selectedChannels, allIntegrations]);
 
+  const hasInstagramSelected = useMemo(() => {
+    if (!allIntegrations) return false;
+    return allIntegrations.some(
+      (i) => selectedChannels.includes(i.id) && (i.identifier ?? "").startsWith("instagram")
+    );
+  }, [selectedChannels, allIntegrations]);
+
   const saveDraft = async () => {
     const draft = { content, integrationIds: selectedChannels };
     await AsyncStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
@@ -332,6 +340,10 @@ export default function ComposeScreen() {
       Alert.alert("No channel", "Please select at least one channel.");
       return;
     }
+    if (hasInstagramSelected && instagramPostType === "story" && mediaItems.length > 1) {
+      Alert.alert("Too many images", "An Instagram story can only have one picture.");
+      return;
+    }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setSubmitting(true);
 
@@ -370,10 +382,17 @@ export default function ComposeScreen() {
             date: postNow ? new Date().toISOString() : scheduleDate.toISOString(),
             shortLink: false,
             tags: [] as string[],
-            posts: channelIds.map((integrationId) => ({
-              integration: { id: integrationId },
-              value: [{ content: content.trim(), image: media }],
-            })),
+            posts: channelIds.map((integrationId) => {
+              const identifier = allIntegrations?.find((i) => i.id === integrationId)?.identifier ?? "";
+              const isInstagram = identifier.startsWith("instagram");
+              return {
+                integration: { id: integrationId },
+                value: [{ content: content.trim(), image: media }],
+                ...(isInstagram
+                  ? { settings: { __type: identifier, post_type: instagramPostType } }
+                  : {}),
+              };
+            }),
           };
 
           const body = JSON.stringify(payload);
@@ -421,6 +440,7 @@ export default function ComposeScreen() {
   const resetForm = () => {
     setContent("");
     setSelectedChannels([]);
+    setInstagramPostType("post");
     setPostNow(false);
     setMediaItems([]);
     setDraftBanner(false);
@@ -655,6 +675,39 @@ export default function ComposeScreen() {
           </View>
         )}
 
+        {hasInstagramSelected && (
+          <View style={[styles.postTypeRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={styles.scheduleRowLeft}>
+              <Feather name="instagram" size={16} color={colors.primary} />
+              <Text style={[styles.scheduleLabel, { color: colors.foreground }]}>Instagram</Text>
+            </View>
+            <View style={styles.postTypeSegment}>
+              {(["post", "story"] as const).map((t) => (
+                <TouchableOpacity
+                  key={t}
+                  onPress={() => setInstagramPostType(t)}
+                  activeOpacity={0.7}
+                  style={[
+                    styles.postTypeOption,
+                    {
+                      backgroundColor: instagramPostType === t ? colors.primary : "transparent",
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.postTypeOptionText,
+                      { color: instagramPostType === t ? colors.primaryForeground : colors.mutedForeground },
+                    ]}
+                  >
+                    {t === "post" ? "Post" : "Story"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        )}
+
         <View style={[styles.scheduleRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.scheduleRowLeft}>
             <Feather name="zap" size={16} color={colors.primary} />
@@ -845,6 +898,13 @@ const styles = StyleSheet.create({
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
     paddingHorizontal: 16, paddingVertical: 12, borderRadius: 12, borderWidth: 1,
   },
+  postTypeRow: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, borderWidth: 1,
+  },
+  postTypeSegment: { flexDirection: "row", gap: 4 },
+  postTypeOption: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+  postTypeOptionText: { fontSize: 13, fontFamily: "Inter_500Medium" },
   scheduleRowLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
   scheduleLabel: { fontSize: 15, fontFamily: "Inter_500Medium" },
   dateTimeRow: { flexDirection: "row", gap: 10 },
