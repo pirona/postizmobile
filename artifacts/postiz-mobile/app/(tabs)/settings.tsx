@@ -349,6 +349,9 @@ export default function SettingsScreen() {
       <Text style={[styles.footerText, { color: colors.mutedForeground }]}>
         API keys are stored securely on this device and never transmitted to third parties.
       </Text>
+      <Text style={[styles.footerText, { color: colors.mutedForeground }]}>
+        PostizMobile is an independent, unofficial client — not affiliated with or endorsed by Postiz.
+      </Text>
     </KeyboardAwareScrollView>
   );
 }

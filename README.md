@@ -1,8 +1,20 @@
 # PostizMobile
 
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/billisdead)
+
+> **Unofficial, independent project.** PostizMobile is a third-party Android client
+> built by a Postiz user — it is **not affiliated with, endorsed by, or sponsored by
+> Postiz or Gitroom**. It contains no Postiz source code: it only talks to your
+> self-hosted Postiz instance through its public REST API. The Postiz name and logo
+> are trademarks/copyrighted works of their respective owner.
+>
+> Official project: [gitroomhq/postiz-app](https://github.com/gitroomhq/postiz-app) · [postiz.com](https://postiz.com)
+
 React Native (Expo) mobile app to control a self-hosted [Postiz](https://postiz.com) instance from Android.
 
 Build is fully local — no expo.dev account or EAS cloud required.
+
+If this project is useful to you, you can support its development on [Ko-fi](https://ko-fi.com/billisdead).
 
 ---
 
@@ -94,6 +106,20 @@ On first launch, go to **Settings**:
 | `POST` | `/posts` | Create / schedule a post |
 | `DELETE` | `/posts/:id` | Delete a post |
 | `POST` | `/upload` | Upload an image (multipart) |
+
+---
+
+## On the code
+
+This app was built with **Claude Code**. I'm a Linux systems engineer — Kubernetes, Ansible, infrastructure — not a mobile developer. I had never written a line of React Native before this project.
+
+The model generated the code from detailed prompts I wrote. What stayed on my side: architecture decisions, technical specifications, validation of every generated file, and debugging what the model couldn't resolve on its own.
+
+**I think being honest about this matters.** The conversation about AI and code swings between two false extremes: "AI replaces developers" and "vibe coding has no value." Neither matches what I experienced.
+
+What happened is closer to working with a skilled contractor: the value lies in defining the problem precisely, evaluating proposals critically, and making the structural decisions. Without that layer, LLM-generated code is generic or wrong.
+
+The tool amplifies. It doesn't invent what you don't already know how to think.
 
 ---
 
