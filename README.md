@@ -18,6 +18,20 @@ If this project is useful to you, you can support its development on [Ko-fi](htt
 
 ---
 
+## Screenshots
+
+| Calendar | Posts |
+|:---:|:---:|
+| ![Calendar](docs/screenshots/calendar.png) | ![Posts](docs/screenshots/posts.png) |
+
+| Compose | Settings |
+|:---:|:---:|
+| ![Compose](docs/screenshots/compose.png) | ![Settings](docs/screenshots/settings.png) |
+
+*Post content, channel names and instance URL are redacted — these are real screenshots from a live instance.*
+
+---
+
 ## Features
 
 | Screen | Description |
