@@ -15,7 +15,8 @@ import {
 } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { PostizWorkspace, DEFAULT_BASE_URL, usePostiz } from "@/context/PostizContext";
+import { PostizWorkspace, usePostiz } from "@/context/PostizContext";
+import { ThemePreference, useTheme } from "@/context/ThemeContext";
 import { useColors } from "@/hooks/useColors";
 import { extractError } from "@/lib/extractError";
 
@@ -26,12 +27,19 @@ type FormState = {
   key: string;
 };
 
-const EMPTY_FORM: FormState = { name: "", url: DEFAULT_BASE_URL, key: "" };
+const EMPTY_FORM: FormState = { name: "", url: "", key: "" };
+
+const THEME_OPTIONS: { value: ThemePreference; label: string; icon: keyof typeof Feather.glyphMap }[] = [
+  { value: "system", label: "System", icon: "smartphone" },
+  { value: "light", label: "Light", icon: "sun" },
+  { value: "dark", label: "Dark", icon: "moon" },
+];
 
 export default function SettingsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { workspaces, isConfigured, addWorkspace, updateWorkspace, removeWorkspace } = usePostiz();
+  const { preference, setPreference } = useTheme();
 
   const [form, setForm] = useState<FormState | null>(null);
   const [showKey, setShowKey] = useState(false);
@@ -177,6 +185,29 @@ export default function SettingsScreen() {
           </Text>
         </View>
       )}
+
+      {/* Appearance */}
+      <View style={[styles.formCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <Text style={[styles.formTitle, { color: colors.foreground }]}>Appearance</Text>
+        <View style={[styles.segmentRow, { backgroundColor: colors.background, borderColor: colors.border }]}>
+          {THEME_OPTIONS.map((opt) => {
+            const active = preference === opt.value;
+            return (
+              <TouchableOpacity
+                key={opt.value}
+                onPress={() => setPreference(opt.value)}
+                activeOpacity={0.8}
+                style={[styles.segmentBtn, active && { backgroundColor: colors.primary }]}
+              >
+                <Feather name={opt.icon} size={14} color={active ? colors.primaryForeground : colors.mutedForeground} />
+                <Text style={[styles.segmentText, { color: active ? colors.primaryForeground : colors.mutedForeground }]}>
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
 
       {/* Workspace cards */}
       {workspaces.map((ws) => (
@@ -383,6 +414,12 @@ const styles = StyleSheet.create({
   addBtnText: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
   formCard: { borderRadius: 14, borderWidth: 1, padding: 16, gap: 14 },
   formTitle: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
+  segmentRow: { flexDirection: "row", borderRadius: 10, borderWidth: 1, padding: 4, gap: 4 },
+  segmentBtn: {
+    flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center",
+    gap: 6, paddingVertical: 9, borderRadius: 8,
+  },
+  segmentText: { fontSize: 13, fontFamily: "Inter_600SemiBold" },
   fieldGroup: { gap: 6 },
   label: { fontSize: 11, fontFamily: "Inter_600SemiBold", letterSpacing: 0.8, marginLeft: 2 },
   inputWrap: {

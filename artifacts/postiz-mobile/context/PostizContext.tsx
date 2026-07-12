@@ -12,7 +12,7 @@ const WORKSPACES_KEY = "postiz_workspaces_v2";
 const LEGACY_API_KEY = "postiz_api_key";
 const LEGACY_BASE_URL = "postiz_base_url";
 
-export const DEFAULT_BASE_URL = "https://postiz.gyozamancave.fr/api/public/v1";
+export const DEFAULT_BASE_URL = "https://postiz.example.com/api/public/v1";
 
 export interface PostizWorkspace {
   id: string;
