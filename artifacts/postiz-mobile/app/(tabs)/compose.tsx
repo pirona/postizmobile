@@ -23,6 +23,7 @@ import {
 } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AspectRatioFixModal } from "@/components/AspectRatioFixModal";
 import { ChannelChip } from "@/components/ChannelChip";
 import { LibraryMediaItem, MediaLibraryModal } from "@/components/MediaLibraryModal";
 import {
@@ -32,6 +33,7 @@ import {
   usePostiz,
 } from "@/context/PostizContext";
 import { useColors } from "@/hooks/useColors";
+import { isRatioSafeForInstagram } from "@/lib/aspectRatio";
 
 const DRAFT_STORAGE_KEY = "postiz_local_draft";
 const MAX_IMAGES = 4;
@@ -53,7 +55,7 @@ type IntegrationWithWorkspace = PostizIntegration & {
 };
 
 type MediaItem =
-  | { type: "local"; uri: string }
+  | { type: "local"; uri: string; width?: number; height?: number }
   | { type: "uploaded"; id: string; path: string; workspaceId: string };
 
 
@@ -86,6 +88,7 @@ export default function ComposeScreen() {
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
   const [showMediaLibrary, setShowMediaLibrary] = useState(false);
+  const [fixRatioIndex, setFixRatioIndex] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [draftBanner, setDraftBanner] = useState(false);
@@ -225,6 +228,17 @@ export default function ComposeScreen() {
     );
   }, [selectedChannels, allIntegrations]);
 
+  const unsafeRatioFlags = useMemo(
+    () =>
+      mediaItems.map(
+        (item) =>
+          item.type === "local" &&
+          hasInstagramSelected &&
+          !isRatioSafeForInstagram(item.width, item.height, instagramPostType)
+      ),
+    [mediaItems, hasInstagramSelected, instagramPostType]
+  );
+
   const saveDraft = async () => {
     const draft = { content, integrationIds: selectedChannels };
     await AsyncStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
@@ -269,7 +283,7 @@ export default function ComposeScreen() {
     });
     if (!result.canceled && result.assets.length > 0) {
       const MAX_DIM = 1920;
-      const processed: string[] = [];
+      const processed: Array<{ uri: string; width: number; height: number }> = [];
       for (const asset of result.assets) {
         const w = asset.width ?? 0;
         const h = asset.height ?? 0;
@@ -280,13 +294,16 @@ export default function ComposeScreen() {
             [{ resize: landscape ? { width: MAX_DIM } : { height: MAX_DIM } }],
             { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG }
           );
-          processed.push(resized.uri);
+          processed.push({ uri: resized.uri, width: resized.width, height: resized.height });
         } else {
-          processed.push(asset.uri);
+          processed.push({ uri: asset.uri, width: w, height: h });
         }
       }
       setMediaItems((prev) =>
-        [...prev, ...processed.map((uri): MediaItem => ({ type: "local", uri }))].slice(0, MAX_IMAGES)
+        [
+          ...prev,
+          ...processed.map((p): MediaItem => ({ type: "local", uri: p.uri, width: p.width, height: p.height })),
+        ].slice(0, MAX_IMAGES)
       );
     }
   };
@@ -537,11 +554,15 @@ export default function ComposeScreen() {
                 item.type === "local"
                   ? item.uri
                   : resolveMediaUrl(item.path, workspaces.find((w) => w.id === item.workspaceId)?.baseUrl ?? "");
+              const unsafeRatio = unsafeRatioFlags[idx];
               return (
                 <View key={idx} style={styles.imageThumbWrap}>
                   <Image
                     source={{ uri }}
-                    style={[styles.imageThumb, { borderColor: colors.border }]}
+                    style={[
+                      styles.imageThumb,
+                      { borderColor: unsafeRatio ? colors.warning : colors.border, borderWidth: unsafeRatio ? 2 : 1 },
+                    ]}
                     contentFit="cover"
                   />
                   <TouchableOpacity
@@ -560,6 +581,31 @@ export default function ComposeScreen() {
             })}
           </ScrollView>
         )}
+
+        {unsafeRatioFlags.map((unsafe, idx) => {
+          if (!unsafe) return null;
+          return (
+            <TouchableOpacity
+              key={idx}
+              onPress={() => setFixRatioIndex(idx)}
+              activeOpacity={0.8}
+              style={[styles.ratioWarnBanner, { backgroundColor: colors.warning + "1F", borderColor: colors.warning }]}
+            >
+              <View style={[styles.ratioWarnIconWrap, { backgroundColor: colors.warning }]}>
+                <Feather name="alert-triangle" size={16} color="#fff" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.ratioWarnTitle, { color: colors.foreground }]}>
+                  Ratio not supported by Instagram
+                </Text>
+                <Text style={[styles.ratioWarnSubtitle, { color: colors.mutedForeground }]}>
+                  Tap to add letterbox bars and fix it
+                </Text>
+              </View>
+              <Feather name="chevron-right" size={20} color={colors.warning} />
+            </TouchableOpacity>
+          );
+        })}
 
         {mediaItems.length < MAX_IMAGES && (
           <View style={styles.mediaBtnsRow}>
@@ -836,6 +882,26 @@ export default function ComposeScreen() {
           setShowMediaLibrary(false);
         }}
       />
+
+      {(() => {
+        const fixItem = fixRatioIndex !== null ? mediaItems[fixRatioIndex] : undefined;
+        if (!fixItem || fixItem.type !== "local") return null;
+        return (
+          <AspectRatioFixModal
+            visible
+            imageUri={fixItem.uri}
+            originalWidth={fixItem.width ?? 0}
+            originalHeight={fixItem.height ?? 0}
+            onCancel={() => setFixRatioIndex(null)}
+            onConfirm={({ uri, width, height }) => {
+              setMediaItems((prev) =>
+                prev.map((m, i) => (i === fixRatioIndex ? { type: "local", uri, width, height } : m))
+              );
+              setFixRatioIndex(null);
+            }}
+          />
+        );
+      })()}
     </>
   );
 }
@@ -870,6 +936,15 @@ const styles = StyleSheet.create({
     position: "absolute", bottom: 4, left: 4,
     width: 16, height: 16, borderRadius: 8, alignItems: "center", justifyContent: "center",
   },
+  ratioWarnBanner: {
+    flexDirection: "row", alignItems: "center", gap: 12,
+    padding: 12, borderRadius: 12, borderWidth: 1, marginBottom: 10,
+  },
+  ratioWarnIconWrap: {
+    width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center",
+  },
+  ratioWarnTitle: { fontSize: 13, fontFamily: "Inter_600SemiBold" },
+  ratioWarnSubtitle: { fontSize: 12, fontFamily: "Inter_400Regular", marginTop: 1 },
   mediaBtnsRow: { flexDirection: "row", gap: 8 },
   mediaBtn: {
     flexDirection: "row", alignItems: "center", gap: 8,
