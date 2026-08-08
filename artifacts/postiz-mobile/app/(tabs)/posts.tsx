@@ -211,12 +211,15 @@ export default function PostsScreen() {
     });
 
     if (post.state === "ERROR") {
-      if (post.errorMessage) {
-        buttons.push({
-          text: "View error",
-          onPress: () => Alert.alert("Error details", post.errorMessage),
-        });
-      }
+      buttons.push({
+        text: "View error",
+        onPress: () =>
+          Alert.alert(
+            "Error details",
+            post.errorMessage ??
+              "No detail available via the public API — check the Postiz web UI or server logs for the exact reason."
+          ),
+      });
       buttons.push({ text: "Retry now", onPress: () => handleRetry(post) });
       buttons.push({ text: "Edit & retry", onPress: () => handlePrefillCompose(post) });
     } else if (post.state === "QUEUE") {

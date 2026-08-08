@@ -54,32 +54,47 @@ export default function CalendarScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     const preview = post.content.slice(0, 60) + (post.content.length > 60 ? "…" : "");
     const integrations = post.integrations ?? (post.integration ? [post.integration] : []);
+    const buttons: Array<{ text: string; style?: "cancel" | "destructive" | "default"; onPress?: () => void }> = [
+      {
+        text: "Copy text",
+        onPress: () => {
+          Clipboard.setStringAsync(post.content);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        },
+      },
+    ];
+
+    if (post.state === "ERROR") {
+      buttons.push({
+        text: "View error",
+        onPress: () =>
+          Alert.alert(
+            "Error details",
+            post.errorMessage ??
+              "No detail available via the public API — check the Postiz web UI or server logs for the exact reason."
+          ),
+      });
+    }
+
+    buttons.push({
+      text: post.state === "PUBLISHED" ? "Repost" : "Edit",
+      onPress: () =>
+        router.push({
+          pathname: "/(tabs)/compose",
+          params: {
+            prefillContent: post.content,
+            prefillIntegrationIds: integrations.map((i) => i.id).join(","),
+          },
+        }),
+    });
+    buttons.push({ text: "Cancel", style: "cancel" });
+
     Alert.alert(
       post.state === "PUBLISHED" ? "Published post" :
       post.state === "QUEUE" ? "Scheduled post" :
       post.state === "ERROR" ? "Failed post" : "Draft",
       preview,
-      [
-        {
-          text: "Copy text",
-          onPress: () => {
-            Clipboard.setStringAsync(post.content);
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          },
-        },
-        {
-          text: post.state === "PUBLISHED" ? "Repost" : "Edit",
-          onPress: () =>
-            router.push({
-              pathname: "/(tabs)/compose",
-              params: {
-                prefillContent: post.content,
-                prefillIntegrationIds: integrations.map((i) => i.id).join(","),
-              },
-            }),
-        },
-        { text: "Cancel", style: "cancel" },
-      ]
+      buttons
     );
   };
 

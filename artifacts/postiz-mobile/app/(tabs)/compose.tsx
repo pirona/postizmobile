@@ -438,8 +438,10 @@ export default function ComposeScreen() {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       await AsyncStorage.removeItem(DRAFT_STORAGE_KEY);
       Alert.alert(
-        "Posted!",
-        postNow ? "Your post has been published." : "Post scheduled successfully.",
+        postNow ? "Submitted" : "Scheduled",
+        postNow
+          ? "Your post has been submitted. Publishing happens in the background — check the Posts tab to confirm it went through."
+          : "Post scheduled successfully.",
         [{ text: "OK", onPress: resetForm }]
       );
       queryClient.invalidateQueries({ queryKey: ["posts"] });
