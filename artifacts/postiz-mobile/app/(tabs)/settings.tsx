@@ -5,6 +5,7 @@ import React, { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -26,6 +27,8 @@ type FormState = {
   url: string;
   key: string;
 };
+
+const DONATION_URL = "https://ko-fi.com/billisdead";
 
 const EMPTY_FORM: FormState = { name: "", url: "", key: "" };
 
@@ -376,6 +379,15 @@ export default function SettingsScreen() {
           </View>
         </View>
       )}
+
+      <TouchableOpacity
+        onPress={() => Linking.openURL(DONATION_URL)}
+        activeOpacity={0.8}
+        style={[styles.addBtn, { backgroundColor: colors.card, borderColor: colors.border, borderStyle: "solid" }]}
+      >
+        <Feather name="coffee" size={16} color={colors.primary} />
+        <Text style={[styles.addBtnText, { color: colors.primary }]}>Support the project on Ko-fi</Text>
+      </TouchableOpacity>
 
       <Text style={[styles.footerText, { color: colors.mutedForeground }]}>
         API keys are stored securely on this device and never transmitted to third parties.

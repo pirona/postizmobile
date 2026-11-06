@@ -58,6 +58,8 @@ interface PostizContextValue {
   isConfigured: boolean;
   isLoading: boolean;
   clients: Record<string, AxiosInstance>;
+  unauthorized: boolean;
+  clearUnauthorized: () => void;
   addWorkspace: (ws: Omit<PostizWorkspace, "id">) => Promise<void>;
   updateWorkspace: (ws: PostizWorkspace) => Promise<void>;
   removeWorkspace: (id: string) => Promise<void>;
@@ -72,6 +74,8 @@ const PostizContext = createContext<PostizContextValue>({
   isConfigured: false,
   isLoading: true,
   clients: {},
+  unauthorized: false,
+  clearUnauthorized: () => {},
   addWorkspace: async () => {},
   updateWorkspace: async () => {},
   removeWorkspace: async () => {},
@@ -80,7 +84,7 @@ const PostizContext = createContext<PostizContextValue>({
   baseUrl: DEFAULT_BASE_URL,
 });
 
-function makeClient(ws: PostizWorkspace): AxiosInstance {
+function makeClient(ws: PostizWorkspace, onUnauthorized: () => void): AxiosInstance {
   const baseURL = ws.baseUrl.endsWith("/") ? ws.baseUrl : ws.baseUrl + "/";
   const instance = axios.create({
     baseURL,
@@ -91,17 +95,24 @@ function makeClient(ws: PostizWorkspace): AxiosInstance {
     console.log(">>> REQUEST:", config.method?.toUpperCase(), (config.baseURL ?? "") + (config.url ?? ""));
     return config;
   });
+  instance.interceptors.response.use(undefined, (err) => {
+    if (axios.isAxiosError(err) && err.response?.status === 401) onUnauthorized();
+    return Promise.reject(err);
+  });
   return instance;
 }
 
-function buildClients(list: PostizWorkspace[]): Record<string, AxiosInstance> {
-  return Object.fromEntries(list.map((ws) => [ws.id, makeClient(ws)]));
+function buildClients(list: PostizWorkspace[], onUnauthorized: () => void): Record<string, AxiosInstance> {
+  return Object.fromEntries(list.map((ws) => [ws.id, makeClient(ws, onUnauthorized)]));
 }
 
 export function PostizProvider({ children }: { children: React.ReactNode }) {
   const [workspaces, setWorkspaces] = useState<PostizWorkspace[]>([]);
   const [clients, setClients] = useState<Record<string, AxiosInstance>>({});
   const [isLoading, setIsLoading] = useState(true);
+  const [unauthorized, setUnauthorized] = useState(false);
+  const markUnauthorized = useCallback(() => setUnauthorized(true), []);
+  const clearUnauthorized = useCallback(() => setUnauthorized(false), []);
 
   useEffect(() => {
     (async () => {
@@ -110,7 +121,7 @@ export function PostizProvider({ children }: { children: React.ReactNode }) {
         if (stored) {
           const list: PostizWorkspace[] = JSON.parse(stored);
           setWorkspaces(list);
-          setClients(buildClients(list));
+          setClients(buildClients(list, markUnauthorized));
         } else {
           // Migrate legacy single-workspace config
           const legacyKey = await SecureStore.getItemAsync(LEGACY_API_KEY);
@@ -125,7 +136,7 @@ export function PostizProvider({ children }: { children: React.ReactNode }) {
             const list = [migrated];
             await SecureStore.setItemAsync(WORKSPACES_KEY, JSON.stringify(list));
             setWorkspaces(list);
-            setClients(buildClients(list));
+            setClients(buildClients(list, markUnauthorized));
           }
         }
       } catch {
@@ -133,13 +144,13 @@ export function PostizProvider({ children }: { children: React.ReactNode }) {
         setIsLoading(false);
       }
     })();
-  }, []);
+  }, [markUnauthorized]);
 
   const persist = useCallback(async (list: PostizWorkspace[]) => {
     await SecureStore.setItemAsync(WORKSPACES_KEY, JSON.stringify(list));
     setWorkspaces(list);
-    setClients(buildClients(list));
-  }, []);
+    setClients(buildClients(list, markUnauthorized));
+  }, [markUnauthorized]);
 
   const addWorkspace = useCallback(
     async (ws: Omit<PostizWorkspace, "id">) => {
@@ -171,6 +182,8 @@ export function PostizProvider({ children }: { children: React.ReactNode }) {
         isConfigured: workspaces.length > 0,
         isLoading,
         clients,
+        unauthorized,
+        clearUnauthorized,
         addWorkspace,
         updateWorkspace,
         removeWorkspace,

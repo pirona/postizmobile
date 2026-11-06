@@ -8,6 +8,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -44,13 +45,16 @@ function resolveUrl(path: string, baseUrl: string): string {
   return `${origin}/${path.replace(/^\//, "")}`;
 }
 
-export function MediaLibraryModal({ visible, workspaces, defaultWorkspaceId, maxSelect, onClose, onSelect, onPickFromDevice }: Props) {
+export function MediaLibraryModal({ visible, workspaces, defaultWorkspaceId, maxSelect, onClose, onSelect }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const [activeId, setActiveId] = useState<string>("");
   const [items, setItems] = useState<RawMediaItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
+  const [pageInfo, setPageInfo] = useState({ page: 1, pages: 1 });
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const activeWorkspace = workspaces.find((w) => w.id === activeId) ?? workspaces[0] ?? null;
@@ -63,37 +67,32 @@ export function MediaLibraryModal({ visible, workspaces, defaultWorkspaceId, max
     }
   }, [visible, defaultWorkspaceId, workspaces]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (page = 1, append = false) => {
     if (!activeWorkspace) return;
     setLoading(true);
     setError(null);
-    const apiBase = activeWorkspace.baseUrl.replace(/\/public\/v1$/, "");
-    const url = `${apiBase}/media?page=0&search=`;
+    const url = `${activeWorkspace.baseUrl}/media?page=${page}&search=${encodeURIComponent(query)}`;
     try {
       // eslint-disable-next-line no-undef
       const res = await globalThis.fetch(url, {
         headers: { Authorization: activeWorkspace.apiKey },
       });
       if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          throw new Error("SESSION_REQUIRED");
-        }
-        if (res.status === 404) {
-          throw new Error("ENDPOINT_NOT_FOUND");
-        }
-        throw new Error(`HTTP ${res.status} — ${url}`);
+        if (res.status === 429) throw new Error("Rate limit reached (30 requests/hour). Try again later.");
+        if (res.status === 401 || res.status === 403) throw new Error("Invalid or expired API key.");
+        if (res.status === 404) throw new Error("ENDPOINT_NOT_FOUND");
+        throw new Error(`HTTP ${res.status}`);
       }
       const data = await res.json();
-      const list: RawMediaItem[] = Array.isArray(data)
-        ? data
-        : (data?.media ?? data?.items ?? data?.files ?? []);
-      setItems(list);
+      const list: RawMediaItem[] = data?.results ?? [];
+      setItems((prev) => (append ? [...prev, ...list] : list));
+      setPageInfo({ page, pages: data?.pages ?? 1 });
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to load media");
     } finally {
       setLoading(false);
     }
-  }, [activeWorkspace]);
+  }, [activeWorkspace, query]);
 
   useEffect(() => {
     if (visible && activeWorkspace) {
@@ -101,6 +100,10 @@ export function MediaLibraryModal({ visible, workspaces, defaultWorkspaceId, max
       load();
     }
   }, [visible, activeWorkspace, load]);
+
+  const loadMore = () => {
+    if (!loading && pageInfo.page < pageInfo.pages) load(pageInfo.page + 1, true);
+  };
 
   const toggle = (id: string) => {
     setSelected((prev) => {
@@ -169,26 +172,24 @@ export function MediaLibraryModal({ visible, workspaces, defaultWorkspaceId, max
           </ScrollView>
         )}
 
+        <View style={[styles.searchWrap, { borderBottomColor: colors.border }]}>
+          <TextInput
+            style={[styles.searchInput, { color: colors.foreground, backgroundColor: colors.card }]}
+            placeholder="Search by file name"
+            placeholderTextColor={colors.mutedForeground}
+            value={search}
+            onChangeText={setSearch}
+            onSubmitEditing={() => setQuery(search.trim())}
+            returnKeyType="search"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+        </View>
+
         {/* Content */}
-        {loading ? (
+        {loading && items.length === 0 ? (
           <View style={styles.centered}>
             <ActivityIndicator color={colors.primary} size="large" />
-          </View>
-        ) : error === "SESSION_REQUIRED" ? (
-          <View style={styles.centered}>
-            <Feather name="lock" size={28} color={colors.mutedForeground} />
-            <Text style={[styles.errorText, { color: colors.mutedForeground }]}>
-              {"Media library requires a web session.\nAPI key access is not supported by Postiz."}
-            </Text>
-            {onPickFromDevice && (
-              <TouchableOpacity
-                onPress={() => { onClose(); onPickFromDevice(); }}
-                style={[styles.retryBtn, { backgroundColor: colors.primary }]}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.retryText, { color: colors.primaryForeground }]}>Use device gallery</Text>
-              </TouchableOpacity>
-            )}
           </View>
         ) : error === "ENDPOINT_NOT_FOUND" ? (
           <View style={styles.centered}>
@@ -201,7 +202,7 @@ export function MediaLibraryModal({ visible, workspaces, defaultWorkspaceId, max
           <View style={styles.centered}>
             <Feather name="alert-circle" size={28} color={colors.error} />
             <Text style={[styles.errorText, { color: colors.mutedForeground }]}>{error}</Text>
-            <TouchableOpacity onPress={load} style={[styles.retryBtn, { backgroundColor: colors.primary }]} activeOpacity={0.8}>
+            <TouchableOpacity onPress={() => load()} style={[styles.retryBtn, { backgroundColor: colors.primary }]} activeOpacity={0.8}>
               <Text style={[styles.retryText, { color: colors.primaryForeground }]}>Retry</Text>
             </TouchableOpacity>
           </View>
@@ -215,6 +216,9 @@ export function MediaLibraryModal({ visible, workspaces, defaultWorkspaceId, max
             data={items}
             keyExtractor={(item) => item.id}
             numColumns={3}
+            onEndReached={loadMore}
+            onEndReachedThreshold={0.5}
+            ListFooterComponent={loading ? <ActivityIndicator color={colors.primary} style={{ margin: 12 }} /> : null}
             contentContainerStyle={[styles.grid, { paddingBottom: insets.bottom + 16 }]}
             renderItem={({ item }) => {
               const isSelected = selected.has(item.id);
@@ -256,6 +260,8 @@ const styles = StyleSheet.create({
   tabsContent: { paddingHorizontal: 12, gap: 4 },
   tab: { paddingHorizontal: 12, paddingVertical: 12 },
   tabText: { fontSize: 13, fontFamily: "Inter_500Medium" },
+  searchWrap: { paddingHorizontal: 12, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  searchInput: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, fontFamily: "Inter_400Regular" },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   errorText: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center", paddingHorizontal: 32 },
   emptyText: { fontSize: 14, fontFamily: "Inter_400Regular" },
