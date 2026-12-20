@@ -19,12 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-This license covers the original source code of this project only. This
-project is an independent, unofficial client for Postiz (https://postiz.com,
-https://github.com/gitroomhq/postiz-app, licensed under AGPL-3.0) and does not
-include, vendor, or redistribute any Postiz source code. The Postiz name and
-logo are trademarks/copyrighted works of their respective owner and are not
-covered by this license.

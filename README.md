@@ -60,8 +60,8 @@ If this project is useful to you, you can support its development on [Ko-fi](htt
 ## Installation & Development
 
 ```bash
-git clone https://github.com/pirona/postiz-android.git
-cd postiz-android
+git clone https://github.com/pirona/postizmobile.git
+cd postizmobile
 pnpm install
 ```
 
@@ -148,3 +148,16 @@ The tool amplifies. It doesn't invent what you don't already know how to think.
 **Build fails at Gradle** → Make sure `ANDROID_HOME` is set and Java is ≤ 24 (the script auto-detects `~/jdk21`).
 
 **`expo prebuild` fails** → Run `pnpm install` from the repo root first.
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+This license covers the original source code of this project only. This
+project is an independent, unofficial client for Postiz (https://postiz.com,
+https://github.com/gitroomhq/postiz-app, licensed under AGPL-3.0) and does not
+include, vendor, or redistribute any Postiz source code. The Postiz name and
+logo are trademarks/copyrighted works of their respective owner and are not
+covered by this license.
